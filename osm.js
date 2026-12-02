@@ -56,20 +56,93 @@
   }
 
   /* ---------------- overpass ---------------- */
-  async function fetchOverpass(lat, lon, r, onStatus) {
+  /* Overpass mirrors fail by going silent far more often than by refusing.
+     The old loop awaited each one with no timeout, so a mirror that accepted
+     the connection and never answered stalled the whole request behind it -
+     the user just watched "Loading streets" forever. Observed in the wild:
+     three of these four hanging at once while the fourth answered in 532 ms.
+
+     So: start one, and if it has not answered within HEDGE_MS start the next
+     one alongside it rather than instead of it. First usable response wins and
+     the rest are aborted. A healthy first mirror means exactly one request,
+     which matters because Overpass counts usage per application across all
+     users, not per user. The winner is remembered and tried first next time,
+     so a browser that has met a dead mirror does not keep meeting it. */
+  var HEDGE_MS = 7000;   /* how long to wait before bringing in the next mirror */
+  var HARD_MS = 40000;   /* give up on any single mirror after this */
+  var LAST_OK = 'runway.overpass.lastOk';
+
+  function mirrorOrder() {
+    var last = null;
+    try { last = root.localStorage && root.localStorage.getItem(LAST_OK); } catch (e) { /* private mode */ }
+    if (!last || OVERPASS.indexOf(last) < 0) return OVERPASS.slice();
+    return [last].concat(OVERPASS.filter(function (m) { return m !== last; }));
+  }
+
+  function fetchOverpass(lat, lon, r, onStatus) {
     var body = 'data=' + encodeURIComponent(C.overpassQuery(lat, lon, r));
-    var lastErr = null;
-    for (var i = 0; i < OVERPASS.length; i++) {
-      try {
-        if (onStatus) onStatus('Loading streets from OpenStreetMap' + (i ? ' (mirror ' + (i + 1) + ')' : '') + '…');
-        var res = await fetch(OVERPASS[i], { method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body });
-        if (res.status === 429 || res.status === 504) throw new Error('server busy (' + res.status + ')');
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return await res.json();
-      } catch (e) { lastErr = e; }
-    }
-    throw new Error('Every Overpass mirror refused: ' + (lastErr && lastErr.message));
+    var order = mirrorOrder();
+    return new Promise(function (resolve, reject) {
+      var ctls = [], timers = [], errs = [], started = 0, done = 0, settled = false;
+
+      function cleanup() {
+        timers.forEach(clearTimeout);
+        ctls.forEach(function (c) { try { c.abort(); } catch (e) { /* already gone */ } });
+      }
+      function win(url, json) {
+        if (settled) return;
+        settled = true; cleanup();
+        try { root.localStorage && root.localStorage.setItem(LAST_OK, url); } catch (e) { /* private mode */ }
+        resolve(json);
+      }
+      function lose(url, msg) {
+        errs.push(host(url) + ' (' + msg + ')');
+        done++;
+        if (settled) return;
+        if (done >= order.length) {
+          settled = true; cleanup();
+          reject(new Error('No Overpass mirror answered: ' + errs.join(', ')));
+        } else if (started < order.length) {
+          launch();   /* a failure frees the slot, so bring the next one in now */
+        }
+      }
+      function host(u) { return String(u).split('/')[2] || u; }
+
+      function launch() {
+        var i = started++;
+        if (i >= order.length) return;
+        var url = order[i];
+        var ctl = new AbortController();
+        ctls.push(ctl);
+        if (onStatus) {
+          onStatus(i === 0 ? 'Loading streets from OpenStreetMap…'
+                           : 'That mirror is slow, trying ' + host(url) + '…');
+        }
+        var hard = setTimeout(function () { try { ctl.abort(); } catch (e) { /* noop */ } }, HARD_MS);
+        timers.push(hard);
+        fetch(url, { method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: body, signal: ctl.signal })
+          .then(function (res) {
+            if (res.status === 429 || res.status === 504) throw new Error('busy ' + res.status);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return res.json();
+          })
+          .then(function (j) { clearTimeout(hard); win(url, j); })
+          .catch(function (e) {
+            clearTimeout(hard);
+            lose(url, e && e.name === 'AbortError' ? 'no answer' : (e && e.message) || 'failed');
+          });
+
+        /* Hedge: if this one is still silent shortly, add the next alongside. */
+        if (i + 1 < order.length) {
+          timers.push(setTimeout(function () {
+            if (!settled && started === i + 1) launch();
+          }, HEDGE_MS));
+        }
+      }
+      launch();
+    });
   }
 
   /* ---------------- elevation ---------------- */
@@ -226,6 +299,8 @@
     fetchElevationList: fetchElevationList, fetchElevationGrid: fetchElevationGrid,
     makeSampler: makeSampler, preciseProfile: preciseProfile, frame: frame,
     clockSkewMs: clockSkewMs,
-    _resetClockCheck: function () { clockPromise = null; }
+    _resetClockCheck: function () { clockPromise = null; },
+    _fetchOverpass: fetchOverpass, _mirrorOrder: mirrorOrder, _mirrors: OVERPASS,
+    _setTimings: function (hedge, hard) { HEDGE_MS = hedge; HARD_MS = hard; }
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -233,6 +233,95 @@ console.log('\nEnd to end on the fixture');
     ok(calls === 1, 'the result is memoised across calls', calls);
   }
 
+  /* ---------- Overpass failover ---------- */
+  console.log('\nOverpass mirrors: hedged failover');
+  {
+    O._setTimings(60, 400);          // hedge after 60ms, abandon a mirror after 400ms
+    const M = O._mirrors;
+    const store = {};
+    globalThis.localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } };
+
+    const prevFetch = globalThis.fetch;
+    // behaviour: ms to answer, or 'silent', or 'error', or an http status
+    const scenario = (plan) => {
+      const hits = [];
+      globalThis.fetch = (url, opts) => {
+        hits.push(url);
+        const how = plan[url];
+        return new Promise((resolve, reject) => {
+          if (how === 'silent') {
+            if (opts && opts.signal) opts.signal.addEventListener('abort', () => {
+              const e = new Error('aborted'); e.name = 'AbortError'; reject(e);
+            });
+            return;                                   // never answers on its own
+          }
+          if (how === 'error') return setTimeout(() => reject(new Error('refused')), 5);
+          if (typeof how === 'number' && how >= 400) {
+            return setTimeout(() => resolve({ ok: false, status: how, json: () => Promise.resolve({}) }), 5);
+          }
+          setTimeout(() => resolve({ ok: true, status: 200, json: () => Promise.resolve({ from: url }) }), how || 5);
+        });
+      };
+      return hits;
+    };
+
+    // A healthy first mirror must cost exactly one request: Overpass counts
+    // usage per application across every user, so hedging always would be rude.
+    let hits = scenario({ [M[0]]: 5 });
+    let got = await O._fetchOverpass(38.7, -9.1, 1200, () => {});
+    ok(got.from === M[0], 'uses the first mirror when it answers');
+    ok(hits.length === 1, 'and makes exactly one request', hits.length);
+
+    // The bug this replaces: a silent mirror used to block everything behind it.
+    delete store['runway.overpass.lastOk'];
+    hits = scenario({ [M[0]]: 'silent', [M[1]]: 10 });
+    const t0 = Date.now();
+    got = await O._fetchOverpass(38.7, -9.1, 1200, () => {});
+    const ms = Date.now() - t0;
+    ok(got.from === M[1], 'falls through to a live mirror when the first goes silent', got.from);
+    ok(ms < 350, 'and does so promptly rather than hanging', ms + 'ms');
+    ok(hits.length === 2, 'the silent one is hedged, not waited on', hits.length);
+
+    // An outright failure should not wait for the hedge delay at all.
+    delete store['runway.overpass.lastOk'];
+    hits = scenario({ [M[0]]: 'error', [M[1]]: 5 });
+    const t1 = Date.now();
+    got = await O._fetchOverpass(38.7, -9.1, 1200, () => {});
+    ok(got.from === M[1], 'a hard failure moves straight on');
+    ok(Date.now() - t1 < 60, 'without waiting out the hedge timer', (Date.now() - t1) + 'ms');
+
+    // 429 and 504 are Overpass saying "busy", not a usable answer.
+    delete store['runway.overpass.lastOk'];
+    scenario({ [M[0]]: 429, [M[1]]: 504, [M[2]]: 5 });
+    got = await O._fetchOverpass(38.7, -9.1, 1200, () => {});
+    ok(got.from === M[2], 'treats 429 and 504 as failures, not results', got.from);
+
+    // The winner is remembered, so a browser that met a dead mirror stops
+    // meeting it first on every subsequent area load.
+    delete store['runway.overpass.lastOk'];
+    scenario({ [M[0]]: 'error', [M[1]]: 5 });
+    await O._fetchOverpass(38.7, -9.1, 1200, () => {});
+    ok(store['runway.overpass.lastOk'] === M[1], 'remembers which mirror worked', store['runway.overpass.lastOk']);
+    ok(O._mirrorOrder()[0] === M[1], 'and tries it first next time', O._mirrorOrder()[0]);
+    hits = scenario({ [M[1]]: 5 });
+    await O._fetchOverpass(38.7, -9.1, 1200, () => {});
+    ok(hits.length === 1 && hits[0] === M[1], 'so the next load is a single request to the good one', hits);
+
+    // Everything down: one clear error naming what was tried, not a hang.
+    delete store['runway.overpass.lastOk'];
+    const allDead = {}; M.forEach(m => { allDead[m] = 'silent'; });
+    scenario(allDead);
+    let err = null;
+    try { await O._fetchOverpass(38.7, -9.1, 1200, () => {}); } catch (e) { err = e; }
+    ok(err !== null, 'rejects when every mirror is silent');
+    ok(/No Overpass mirror answered/.test(err.message), 'with a message that says so', err && err.message.slice(0, 50));
+    ok(M.every(m => err.message.includes(m.split('/')[2])), 'naming each mirror tried');
+
+    globalThis.fetch = prevFetch;
+    delete globalThis.localStorage;
+    O._setTimings(7000, 40000);
+  }
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })();
