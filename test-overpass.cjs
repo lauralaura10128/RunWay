@@ -257,9 +257,10 @@ console.log('\nEnd to end on the fixture');
           }
           if (how === 'error') return setTimeout(() => reject(new Error('refused')), 5);
           if (typeof how === 'number' && how >= 400) {
-            return setTimeout(() => resolve({ ok: false, status: how, json: () => Promise.resolve({}) }), 5);
+            return setTimeout(() => resolve({ ok: false, status: how, text: () => Promise.resolve('') }), 5);
           }
-          setTimeout(() => resolve({ ok: true, status: 200, json: () => Promise.resolve({ from: url }) }), how || 5);
+          setTimeout(() => resolve({ ok: true, status: 200,
+            text: () => Promise.resolve(JSON.stringify({ elements: [{ type: 'way', id: 1 }], from: url })) }), how || 5);
         });
       };
       return hits;
@@ -316,6 +317,41 @@ console.log('\nEnd to end on the fixture');
     ok(err !== null, 'rejects when every mirror is silent');
     ok(/No Overpass mirror answered/.test(err.message), 'with a message that says so', err && err.message.slice(0, 50));
     ok(M.every(m => err.message.includes(m.split('/')[2])), 'naming each mirror tried');
+
+    // A loaded mirror can answer 200 with an HTML error page, or with JSON
+    // holding no elements and a remark. Accepting either told the user there
+    // were "no walkable streets" in the middle of a city.
+    delete store['runway.overpass.lastOk'];
+    const page = () => Promise.resolve({ ok: true, status: 200,
+      text: () => Promise.resolve('<?xml version="1.0"?><html>at capacity</html>') });
+    const empty = (remark) => () => Promise.resolve({ ok: true, status: 200,
+      text: () => Promise.resolve(JSON.stringify(remark ? { elements: [], remark } : { elements: [] })) });
+    const good = (url) => Promise.resolve({ ok: true, status: 200,
+      text: () => Promise.resolve(JSON.stringify({ elements: [{ type: 'way', id: 1 }], from: url })) });
+
+    globalThis.fetch = (url) => (url === M[0] ? page() : good(url));
+    got = await O._fetchOverpass(38.7, -9.1, 1200, () => {});
+    ok(got.from === M[1], 'an HTML page served as 200 counts as a failure', got.from);
+
+    delete store['runway.overpass.lastOk'];
+    globalThis.fetch = (url) => (url === M[0] ? empty('runtime error: Query timed out')() : good(url));
+    got = await O._fetchOverpass(38.7, -9.1, 1200, () => {});
+    ok(got.from === M[1], 'an empty result with a remark moves to the next mirror', got.from);
+
+    delete store['runway.overpass.lastOk'];
+    globalThis.fetch = () => empty()();
+    err = null;
+    try { await O._fetchOverpass(38.7, -9.1, 1200, () => {}); } catch (e) { err = e; }
+    ok(err !== null && /returned nothing for this area/.test(err.message),
+       'but every mirror empty is reported as being about the area, not a crash', err && err.message.slice(0, 60));
+    ok(/overloaded/.test(err.message), 'while still allowing that the servers may be the cause');
+
+    // A remembered mirror that has started failing must be forgotten, or every
+    // later area load keeps trying the broken one first.
+    store['runway.overpass.lastOk'] = M[0];
+    globalThis.fetch = (url) => (url === M[0] ? page() : good(url));
+    await O._fetchOverpass(38.7, -9.1, 1200, () => {});
+    ok(store['runway.overpass.lastOk'] === M[1], 'a failing remembered mirror is replaced', store['runway.overpass.lastOk']);
 
     globalThis.fetch = prevFetch;
     delete globalThis.localStorage;

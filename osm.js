@@ -97,11 +97,17 @@
       }
       function lose(url, msg) {
         errs.push(host(url) + ' (' + msg + ')');
+        try {
+          if (root.localStorage && root.localStorage.getItem(LAST_OK) === url) root.localStorage.removeItem(LAST_OK);
+        } catch (e) { /* private mode */ }
         done++;
         if (settled) return;
         if (done >= order.length) {
           settled = true; cleanup();
-          reject(new Error('No Overpass mirror answered: ' + errs.join(', ')));
+          var allEmpty = errs.length === order.length && errs.every(function (e) { return /empty/.test(e); });
+          reject(new Error(allEmpty
+            ? 'Every Overpass mirror returned nothing for this area. It may genuinely have no walkable streets, or the servers may be overloaded — try again shortly.'
+            : 'No Overpass mirror answered: ' + errs.join(', ')));
         } else if (started < order.length) {
           launch();   /* a failure frees the slot, so bring the next one in now */
         }
@@ -126,9 +132,26 @@
           .then(function (res) {
             if (res.status === 429 || res.status === 504) throw new Error('busy ' + res.status);
             if (!res.ok) throw new Error('HTTP ' + res.status);
-            return res.json();
+            return res.text();
           })
-          .then(function (j) { clearTimeout(hard); win(url, j); })
+          .then(function (txt) {
+            /* A mirror under load may answer 200 with an HTML error page, or
+               with valid JSON holding no elements and a "remark" explaining
+               that the query timed out server-side. Both used to be accepted:
+               the HTML threw a parse error, but an empty elements array came
+               back as a real result and surfaced to the user as "No walkable
+               streets found there" - in the middle of Lisbon. Neither is an
+               answer, so both count as this mirror failing and we move on. */
+            var j;
+            try { j = JSON.parse(txt); }
+            catch (e) { throw new Error('not JSON (' + txt.trim().slice(0, 24) + '…)'); }
+            if (!j || !Array.isArray(j.elements)) throw new Error('no elements array');
+            if (!j.elements.length) {
+              throw new Error(j.remark ? 'empty: ' + String(j.remark).slice(0, 60) : 'empty result');
+            }
+            clearTimeout(hard);
+            win(url, j);
+          })
           .catch(function (e) {
             clearTimeout(hard);
             lose(url, e && e.name === 'AbortError' ? 'no answer' : (e && e.message) || 'failed');
