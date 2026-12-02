@@ -176,5 +176,63 @@ console.log('\nEnd to end on the fixture');
   }
 }
 
-console.log('\n' + pass + ' passed, ' + fail + ' failed');
-process.exit(fail ? 1 : 0);
+(async function () {
+  /* ---------- clock check ---------- */
+  console.log('\nClock check against a public time service');
+  require('./osm.js');
+  const O = globalThis.RWOsm;
+  const withFetch = async (impl) => {
+    O._resetClockCheck();
+    const prev = globalThis.fetch;
+    globalThis.fetch = impl;
+    try { return await O.clockSkewMs(300); } finally { globalThis.fetch = prev; }
+  };
+  const reply = (body) => () => Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+
+  {
+    // Device three days behind the real instant: skew is positive.
+    const server = Date.now() + 3 * 86400000;
+    const skew = await withFetch(reply({ unix_ms: server }));
+    ok(skew !== null && Math.abs(skew - 3 * 86400000) < 5000,
+       'reports how far the device clock is behind', skew);
+
+    // Device ahead: skew is negative. The UI keys its wording off this sign.
+    const skew2 = await withFetch(reply({ unix_ms: Date.now() - 2 * 86400000 }));
+    ok(skew2 !== null && skew2 < 0, 'negative when the device is ahead', skew2);
+
+    // A correct clock reads as a few milliseconds, not a false alarm.
+    const skew3 = await withFetch(reply({ unix_ms: Date.now() }));
+    ok(skew3 !== null && Math.abs(skew3) < 5000, 'about zero when the clock is right', skew3);
+
+    // The service also returns seconds and an ISO string; both must work.
+    const skew4 = await withFetch(reply({ unix: Math.floor(Date.now() / 1000) }));
+    ok(skew4 !== null && Math.abs(skew4) < 5000, 'accepts unix seconds', skew4);
+    const skew5 = await withFetch(reply({ utc: new Date().toISOString() }));
+    ok(skew5 !== null && Math.abs(skew5) < 5000, 'accepts an ISO utc string', skew5);
+  }
+
+  {
+    // Every failure must be silent and non-blocking: this is a check, not a
+    // dependency, and the plan is still computed from the device clock.
+    ok(await withFetch(() => Promise.reject(new Error('offline'))) === null, 'null when the request fails');
+    ok(await withFetch(() => Promise.resolve({ ok: false, json: () => Promise.resolve({}) })) === null,
+       'null on a non-200 response');
+    ok(await withFetch(reply({ nothing: 'useful' })) === null, 'null when the body has no time in it');
+    ok(await withFetch(reply({ unix_ms: 'not a number' })) === null, 'null when the time is not a number');
+    ok(await withFetch(() => new Promise(() => {})) === null, 'null when the service never answers');
+  }
+
+  {
+    // One check per session: the plan form must not refetch on every keystroke.
+    O._resetClockCheck();
+    let calls = 0;
+    const prev = globalThis.fetch;
+    globalThis.fetch = () => { calls++; return Promise.resolve({ ok: true, json: () => Promise.resolve({ unix_ms: Date.now() }) }); };
+    await O.clockSkewMs(300); await O.clockSkewMs(300); await O.clockSkewMs(300);
+    globalThis.fetch = prev;
+    ok(calls === 1, 'the result is memoised across calls', calls);
+  }
+
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  process.exit(fail ? 1 : 0);
+})();

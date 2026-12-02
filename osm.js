@@ -186,10 +186,46 @@
     return area;
   }
 
+  /* ---------------- clock check ---------------- */
+  /* The device clock is what every date in the app is built on, and a training
+     plan is only as right as "how many weeks until the race". A clock that is
+     days out produces a confidently wrong plan with nothing on screen to show
+     it. This asks a public time service what the real instant is so the app can
+     say so. It is a check, never a dependency: the plan is still computed from
+     the device clock, and if this fails for any reason the app carries on
+     exactly as before. worldtimeapi.org is deliberately not used; it has spent
+     most of the past year down. */
+  var TIME_API = 'https://time.foo/api/v1/now';
+  var clockPromise = null;
+
+  function clockSkewMs(timeoutMs) {
+    if (clockPromise) return clockPromise;
+    clockPromise = new Promise(function (resolve) {
+      var done = false;
+      var finish = function (v) { if (!done) { done = true; resolve(v); } };
+      var t = setTimeout(function () { finish(null); }, timeoutMs || 5000);
+      var sentAt = Date.now();
+      fetch(TIME_API, { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          clearTimeout(t);
+          var server = j && (j.unix_ms || (j.unix && j.unix * 1000) || (j.utc && Date.parse(j.utc)));
+          if (!server || !isFinite(server)) return finish(null);
+          /* Charge half the round trip to the response being in flight. */
+          var roundTrip = Date.now() - sentAt;
+          finish(Math.round(server + roundTrip / 2 - Date.now()));
+        })
+        .catch(function () { clearTimeout(t); finish(null); });
+    });
+    return clockPromise;
+  }
+
   root.RWOsm = {
     neededRadius: neededRadius, covers: covers, areaKey: areaKey,
     geocode: geocode, locate: locate, loadArea: loadArea, assemble: assemble,
     fetchElevationList: fetchElevationList, fetchElevationGrid: fetchElevationGrid,
-    makeSampler: makeSampler, preciseProfile: preciseProfile, frame: frame
+    makeSampler: makeSampler, preciseProfile: preciseProfile, frame: frame,
+    clockSkewMs: clockSkewMs,
+    _resetClockCheck: function () { clockPromise = null; }
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

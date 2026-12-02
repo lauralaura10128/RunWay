@@ -18,6 +18,28 @@
     return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(s).padStart(2, '0');
   }
   function card(kids, cls) { return el('div', { class: 'card ' + (cls || '') }, kids); }
+
+  /* Spells out the arithmetic behind the plan length, so "why is this 14
+     weeks?" is answered on screen instead of being inferred from the result.
+     A date already gone is called out rather than quietly clamped to the
+     four-week minimum, which looks like a real plan and is not one. */
+  function raceCountdown(iso) {
+    if (!iso) return null;
+    var d = new Date(iso + 'T00:00:00');
+    if (isNaN(d.getTime())) return null;
+    var pretty = d.toLocaleDateString(undefined,
+      { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    var days = Math.ceil((d - new Date()) / 86400000);
+    if (days < 0) {
+      return { past: true, text: pretty + ' has already gone. Pick a future date, or clear it for a ' +
+        'plan with no race at the end.' };
+    }
+    if (days === 0) return { past: false, text: pretty + ' is today.' };
+    var w = T.weeksUntil(iso);
+    return { past: false, text: pretty + ' is ' + days + ' day' + (days === 1 ? '' : 's') +
+      ' away, so there are ' + w + ' week' + (w === 1 ? '' : 's') + ' to train.' };
+  }
+
   function notBuilt() { return el('div', { class: 'pill warn', text: 'Not built yet' }); }
 
   /* ================= training plans ================= */
@@ -86,6 +108,23 @@
       el('label', { class: 'fld' }, [el('span', { text: 'Race date (optional)' }), dateIn])]);
     box.appendChild(dateWrap);
 
+    /* Every week count here comes off the device clock. If that clock is days
+       out the plan is wrong in a way nothing on screen would otherwise reveal,
+       so check it against a public time service and say so. Purely advisory:
+       if the service is unreachable nothing changes. */
+    var clockNote = el('div');
+    box.appendChild(clockNote);
+    if (O && O.clockSkewMs) {
+      O.clockSkewMs().then(function (skew) {
+        if (skew === null || Math.abs(skew) < 86400000) return;
+        var days = Math.round(Math.abs(skew) / 86400000);
+        clear(clockNote).appendChild(el('div', { class: 'note', style: 'background:var(--warn-soft);color:var(--warn);border:1px solid #e9d3a8',
+          text: 'This device\'s clock is about ' + days + ' day' + (days === 1 ? '' : 's') + ' ' +
+                (skew > 0 ? 'behind' : 'ahead of') + ' real time, so the weeks counted to a race date ' +
+                'will be wrong. Correct the date and time in your system settings, then reopen this form.' }));
+      });
+    }
+
     var out = el('div', { style: 'margin-top:6px' });
     box.appendChild(out);
 
@@ -93,6 +132,12 @@
       state.raceDate = dateIn.value || '';
       var p = T.generate(state);
       clear(out);
+      var cd = T.GOALS[state.goal].raceM ? raceCountdown(state.raceDate) : null;
+      if (cd) {
+        out.appendChild(cd.past
+          ? el('div', { class: 'note', style: 'background:var(--warn-soft);color:var(--warn);border:1px solid #e9d3a8', text: cd.text })
+          : el('div', { class: 'read' }, [el('b', { text: 'Race day' }), document.createTextNode(cd.text)]));
+      }
       out.appendChild(el('div', { class: 'read' }, [
         el('b', { text: 'This plan would be' }),
         document.createTextNode(p.weeks.length + ' weeks · ' + p.startKm + ' km in week 1 rising to ' +
