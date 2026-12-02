@@ -384,7 +384,7 @@
     var grid = el('div', { class: 'rlist' });
     routes.forEach(function (r) {
       var item = el('div', { class: 'ritem' }, [
-        el('div', { class: 'thumb', html: window.RunWayPlanner.thumb(r.coords) }),
+        window.RunWayPlanner.mapBox(r.coords, 300, 118, 'thumb'),
         el('div', { class: 'body' }, [
           el('h3', { text: r.name || 'Untitled route' }),
           el('div', { class: 'meta', html: '<b>' + km(r.stats ? r.stats.lengthM : 0) + ' km</b> &middot; ' +

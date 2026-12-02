@@ -686,6 +686,103 @@
     } catch (e) { toast(e.message, 'bad'); }
   }
 
+  /* ---------- map snapshots ----------
+     thumb() draws the route as a bare polyline, which tells you the shape and
+     nothing about where it is. These render the same route over the real
+     basemap instead.
+
+     One hidden MapLibre instance is reused for every snapshot, serialised
+     through a queue: a browser allows only a handful of WebGL contexts, so a
+     map per card would fail silently once a list got long. Each result is
+     cached by route and size, and every failure path resolves null so the
+     caller simply keeps the polyline it already drew. */
+  var snap = { map: null, host: null, chain: Promise.resolve(), cache: {} };
+
+  function snapKey(coords, w, h) {
+    var a = coords[0], b = coords[coords.length - 1], m = coords[Math.floor(coords.length / 2)];
+    return [coords.length, w, h, a[0].toFixed(4), a[1].toFixed(4),
+            m[0].toFixed(4), m[1].toFixed(4), b[0].toFixed(4), b[1].toFixed(4)].join('_');
+  }
+
+  function snapHost(w, h) {
+    if (!snap.host) {
+      snap.host = el('div', { style: 'position:fixed;left:-10000px;top:0;pointer-events:none' });
+      document.body.appendChild(snap.host);
+    }
+    snap.host.style.width = w + 'px';
+    snap.host.style.height = h + 'px';
+    return snap.host;
+  }
+
+  function snapshot(coords, w, h) {
+    if (!window.maplibregl || !coords || coords.length < 2) return Promise.resolve(null);
+    var key = snapKey(coords, w, h);
+    if (snap.cache[key] !== undefined) return Promise.resolve(snap.cache[key]);
+
+    snap.chain = snap.chain.then(function () {
+      return new Promise(function (resolve) {
+        var done = false;
+        var finish = function (v) {
+          if (done) return;
+          done = true;
+          snap.cache[key] = v;
+          resolve(v);
+        };
+        var timer = setTimeout(function () { finish(null); }, 9000);
+        try {
+          var host = snapHost(w, h);
+          if (!snap.map) {
+            snap.map = new maplibregl.Map({
+              container: host, style: 'https://tiles.openfreemap.org/styles/liberty',
+              interactive: false, attributionControl: false, preserveDrawingBuffer: true,
+              fadeDuration: 0, center: [coords[0][0], coords[0][1]], zoom: 12
+            });
+          } else {
+            snap.map.resize();
+          }
+          var m = snap.map;
+          var draw = function () {
+            var gj = { type: 'Feature', geometry: { type: 'LineString', coordinates: coords } };
+            if (m.getSource('snapline')) {
+              m.getSource('snapline').setData(gj);
+            } else {
+              m.addSource('snapline', { type: 'geojson', data: gj });
+              m.addLayer({ id: 'snapline-casing', type: 'line', source: 'snapline',
+                layout: { 'line-join': 'round', 'line-cap': 'round' },
+                paint: { 'line-color': '#ffffff', 'line-width': 6, 'line-opacity': 0.9 } });
+              m.addLayer({ id: 'snapline', type: 'line', source: 'snapline',
+                layout: { 'line-join': 'round', 'line-cap': 'round' },
+                paint: { 'line-color': '#ff5c35', 'line-width': 3.2 } });
+            }
+            var bb = new maplibregl.LngLatBounds(coords[0], coords[0]);
+            coords.forEach(function (c) { bb.extend(c); });
+            m.fitBounds(bb, { padding: Math.round(Math.min(w, h) * 0.12), animate: false, duration: 0 });
+            m.once('idle', function () {
+              clearTimeout(timer);
+              try { finish(m.getCanvas().toDataURL('image/jpeg', 0.85)); }
+              catch (e) { finish(null); }   /* tainted canvas, lost context */
+            });
+          };
+          if (m.isStyleLoaded && m.isStyleLoaded()) draw(); else m.once('load', draw);
+        } catch (e) { clearTimeout(timer); finish(null); }
+      });
+    }).catch(function () { snap.cache[key] = null; return null; });
+    return snap.chain;
+  }
+
+  /* Draws the outline at once, then replaces it with the real map when that
+     arrives. The outline is never removed on failure, so an offline or
+     WebGL-less browser keeps exactly what it has today. */
+  function mapBox(coords, w, h, cls) {
+    var box = el('div', { class: cls, html: thumb(coords, w, h) });
+    snapshot(coords, w, h).then(function (url) {
+      if (!url) return;
+      var img = el('img', { class: 'snap', src: url, alt: '', loading: 'lazy' });
+      clear(box).appendChild(img);
+    });
+    return box;
+  }
+
   function thumb(coords, W, H) {
     if (!coords || coords.length < 2) return '<svg viewBox="0 0 100 100"></svg>';
     var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -718,9 +815,12 @@
       var pace = st.profile ? st.profile.paceSecPerKm : 330;
       var time = N.fmtDuration(N.estimateSeconds(s.lengthM || 0, s.ascentM || 0, pace));
       var item = el('div', { class: 'ritem' });
-      item.appendChild(el('div', { class: 'thumb', html: thumb(r.coords) +
-        (kind === 'own' ? '<span class="pill ' + (r.isPublic ? 'pub' : '') + '">' +
-          (r.isPublic ? 'Public' : 'Private') + '</span>' : '') }));
+      var tb = mapBox(r.coords, 300, 118, 'thumb');
+      if (kind === 'own') {
+        tb.appendChild(el('span', { class: 'pill ' + (r.isPublic ? 'pub' : ''),
+          text: r.isPublic ? 'Public' : 'Private' }));
+      }
+      item.appendChild(tb);
       var body = el('div', { class: 'body' });
       body.appendChild(el('h3', { text: r.name || 'Untitled route' }));
       body.appendChild(el('div', { class: 'meta', html:
@@ -813,7 +913,8 @@
       if (r.mine) head.appendChild(el('span', { class: 'pill', text: 'yours' }));
       post.appendChild(head);
 
-      post.appendChild(el('div', { class: 'map', html: thumb(r.coords, 560, 330) }));
+      post.appendChild(mapBox(r.coords, 560, 330, 'map'));
+      post.appendChild(el('div', { class: 'credit', text: '© OpenStreetMap contributors · OpenFreeMap' }));
 
       var stats = el('div', { class: 'stats' });
       [[((s2.lengthM || 0) / 1000).toFixed(2) + ' km', 'distance'],
@@ -1074,6 +1175,7 @@
   window.RunWayPlanner = {
     wire: wire, show: show, interpret: interpret, renderRoutes: renderRoutes,
     renderCommunity: renderCommunity, routeList: routeList, feedList: feedList, openRoute: openRoute,
+    mapBox: mapBox, snapshot: snapshot,
     thumb: thumb, generate: generate, setMode: setMode
   };
 })();
