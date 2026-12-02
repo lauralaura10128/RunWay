@@ -294,3 +294,32 @@ details.adv .body{padding:4px 13px 14px;border-top:1px solid var(--line-soft)}
   background:var(--line-soft);display:flex;align-items:center;justify-content:center}
 .byline .avatar.initial{font-size:12px;font-weight:600;color:var(--mut);background:var(--line-soft)}
 .byline .pill{font-size:10.5px;padding:1px 7px;border-radius:999px;background:var(--line-soft);color:var(--mut-2)}
+
+/* ---------- community feed ---------- */
+/* One route per row rather than a grid: the map is the thing worth looking at,
+   so it gets the width, and the column is capped so lines stay readable. */
+.feed{max-width:560px;margin:4px auto 0;display:grid;gap:18px}
+.post{background:var(--card);border:1px solid var(--line-soft);border-radius:var(--r-lg);
+  overflow:hidden;box-shadow:var(--sh)}
+.post .head{display:flex;align-items:center;gap:11px;padding:12px 14px}
+.post .head .avatar{width:38px;height:38px;flex:0 0 38px;border-radius:50%;object-fit:cover;
+  background:var(--line-soft);display:flex;align-items:center;justify-content:center}
+.post .head .avatar.initial{font-size:15px;font-weight:600;color:var(--mut)}
+.post .head .who{display:flex;flex-direction:column;min-width:0;line-height:1.3}
+.post .head .who b{font-size:14.5px;font-weight:600}
+.post .head .where{font-size:12px;color:var(--fg-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.post .head .pill{margin-left:auto;font-size:10.5px;padding:2px 8px;border-radius:999px;
+  background:var(--line-soft);color:var(--mut-2)}
+.post .map{background:#f1efe9;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft)}
+.post .map svg{display:block;width:100%;height:auto}
+.post .stats{display:flex;gap:22px;padding:13px 15px 0;flex-wrap:wrap}
+.post .stat b{display:block;font-size:15.5px;font-weight:600;line-height:1.2}
+.post .stat span{font-size:11px;color:var(--fg-2)}
+.post .caption{padding:11px 15px 0;font-size:13.5px;line-height:1.6;color:var(--fg-2)}
+.post .caption b{color:var(--fg);font-weight:600}
+.post .acts{display:flex;gap:7px;flex-wrap:wrap;padding:13px 15px 15px}
+.post .acts button{padding:6px 12px;font-size:12.5px}
+@media (max-width:620px){
+  .feed{max-width:none;gap:14px}
+  .post .stats{gap:16px}
+}

@@ -518,21 +518,35 @@ const $ = id => document.getElementById(id);
   ok($('routesBody').textContent.indexOf('Tejo loop') < 0, "cannot see the other account's private route");
   ok($('routesBody').textContent.indexOf('No saved routes yet') >= 0, 'sees an empty list');
   nav('community'); await settle(30);
-  const comm = $('commBody').querySelectorAll('.ritem');
+  const comm = $('commBody').querySelectorAll('.post');
   ok(comm.length === 1, 'sees exactly the one published route', comm.length);
   ok($('commBody').textContent.indexOf(publicName) >= 0, 'and it is the published one', publicName);
   ok(privateNames.filter(n => n !== publicName).every(n => $('commBody').textContent.indexOf(n) < 0),
     "and none of Ana's private routes", privateNames);
-  ok($('commBody').textContent.indexOf('by Ana Costa') >= 0, 'attributed to its author');
+  ok($('commBody').textContent.indexOf('Ana Costa') >= 0, 'attributed to its author');
   {
-    // The byline carries a face when the route has one, and an initial when it
-    // does not, so rows with and without a picture still line up.
-    const byline = $('commBody').querySelector('.byline');
-    ok(!!byline, 'the community row has a byline');
-    const fallback = byline && byline.querySelector('.avatar.initial');
-    ok(!!fallback, 'an author with no picture falls back to an initial');
-    ok(fallback && fallback.textContent === 'A', "and it is the author's initial", fallback && fallback.textContent);
-    ok(!byline.querySelector('img'), 'with no broken image element in its place');
+    // Community is a feed: author on top, map, numbers, note. The map must be
+    // a real drawing of the route, not an empty placeholder.
+    const post = comm[0];
+    ok(!!$('commBody').querySelector('.feed'), 'community renders as a feed, not the card grid');
+    ok(!$('commBody').querySelector('.ritem'), 'and not as compact route cards');
+    const head = post.querySelector('.head');
+    ok(!!head && head.querySelector('.who b').textContent === 'Ana Costa', 'the author heads the post',
+       head && head.querySelector('.who b').textContent);
+    const poly = post.querySelector('.map svg polyline');
+    ok(!!poly, 'the post carries a drawn map of the route');
+    const plotted = (poly.getAttribute('points') || '').trim().split(/\s+/);
+    ok(plotted.length >= 3 && plotted.every(pt => /^[\d.]+,[\d.]+$/.test(pt)),
+       'with every coordinate plotted as a real point', plotted.length + ' points');
+    const stats = post.querySelectorAll('.stat');
+    ok(stats.length === 5, 'five figures per post', stats.length);
+    ok(Array.from(stats).some(x => /km$/.test(x.querySelector('b').textContent)), 'including the distance');
+
+    // An author with no picture gets an initial rather than a broken image.
+    const av = head.querySelector('.avatar');
+    ok(!!av && av.classList.contains('initial'), 'an author with no picture falls back to an initial');
+    ok(av.textContent === 'A', "and it is the author's initial", av.textContent);
+    ok(!head.querySelector('img'), 'with no broken image element in its place');
   }
   ok($('commBody').textContent.indexOf('Save to my routes') >= 0, 'offers to copy it');
 

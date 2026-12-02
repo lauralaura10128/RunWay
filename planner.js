@@ -686,7 +686,7 @@
     } catch (e) { toast(e.message, 'bad'); }
   }
 
-  function thumb(coords) {
+  function thumb(coords, W, H) {
     if (!coords || coords.length < 2) return '<svg viewBox="0 0 100 100"></svg>';
     var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     coords.forEach(function (c) {
@@ -696,7 +696,8 @@
     var midLat = (minY + maxY) / 2;
     var sx = (maxX - minX) * Math.cos(midLat * Math.PI / 180), sy = maxY - minY;
     var span = Math.max(sx, sy) || 1e-6;
-    var W = 300, H = 118, pad = 12;
+    W = W || 300; H = H || 118;
+    var pad = 12;
     var scale = Math.min((W - pad * 2) / span, (H - pad * 2) / span);
     var pts = coords.map(function (c) {
       var x = W / 2 + ((c[0] - (minX + maxX) / 2) * Math.cos(midLat * Math.PI / 180)) * scale;
@@ -786,6 +787,70 @@
     return wrap;
   }
 
+  /* Community reads as a feed: one route per row, author at the top, the map
+     big enough to judge the shape, then the numbers and the note. The compact
+     card grid in routeList stays for My routes, where the job is scanning
+     your own list rather than looking at one route at a time. */
+  function feedList(routes) {
+    var wrap = el('div', { class: 'feed' });
+    routes.forEach(function (r) {
+      var s2 = r.stats || {};
+      var pace = st.profile ? st.profile.paceSecPerKm : 330;
+      var post = el('article', { class: 'post' });
+
+      var head = el('div', { class: 'head' });
+      if (r.authorAvatar) {
+        head.appendChild(el('img', { class: 'avatar', src: r.authorAvatar, alt: '', loading: 'lazy' }));
+      } else {
+        head.appendChild(el('span', { class: 'avatar initial',
+          text: (r.authorName || '?').trim().charAt(0).toUpperCase() }));
+      }
+      var who = el('div', { class: 'who' }, [
+        el('b', { text: r.authorName || 'Another runner' }),
+        el('span', { class: 'where', text: r.startLabel || r.name || '' })
+      ]);
+      head.appendChild(who);
+      if (r.mine) head.appendChild(el('span', { class: 'pill', text: 'yours' }));
+      post.appendChild(head);
+
+      post.appendChild(el('div', { class: 'map', html: thumb(r.coords, 560, 330) }));
+
+      var stats = el('div', { class: 'stats' });
+      [[((s2.lengthM || 0) / 1000).toFixed(2) + ' km', 'distance'],
+       [Math.round(s2.ascentM || 0) + ' m', 'climb'],
+       [N.fmtDuration(N.estimateSeconds(s2.lengthM || 0, s2.ascentM || 0, pace)), 'at your pace'],
+       [Math.round((s2.greenFrac || 0) * 100) + '%', 'green'],
+       [String(s2.signals || 0), 'lights']
+      ].forEach(function (x) {
+        stats.appendChild(el('div', { class: 'stat' }, [
+          el('b', { text: x[0] }), el('span', { text: x[1] })]));
+      });
+      post.appendChild(stats);
+
+      post.appendChild(el('div', { class: 'caption' }, [
+        el('b', { text: r.name || 'Untitled route' }),
+        document.createTextNode(r.description ? ' ' + r.description : '')
+      ]));
+
+      var acts = el('div', { class: 'acts' });
+      acts.appendChild(el('button', { class: 'tiny pri', text: 'Open', onclick: function () { openRoute(r); } }));
+      acts.appendChild(el('button', { class: 'tiny', text: 'GPX', onclick: function () {
+        download((r.name || 'route').replace(/[^\w.-]+/g, '_') + '.gpx',
+          C.toGPX({ coords: r.coords, eles: r.eles || r.coords.map(function () { return 0; }) }, r.name || 'RunWay route'),
+          'application/gpx+xml');
+      } }));
+      if (!r.mine) {
+        acts.appendChild(el('button', { class: 'tiny', text: 'Save to my routes', onclick: async function () {
+          try { await S.routes.duplicate(r.id); toast('Saved to your routes.', 'ok'); }
+          catch (e) { toast(e.message, 'bad'); }
+        } }));
+      }
+      post.appendChild(acts);
+      wrap.appendChild(post);
+    });
+    return wrap;
+  }
+
   function openRoute(r) {
     exitEdit(true);
     st.openedRoute = r;
@@ -860,8 +925,7 @@
       ]));
       return;
     }
-    box.appendChild(el('h3', { text: list.length + ' public route' + (list.length === 1 ? '' : 's'), style: 'margin:20px 0 12px' }));
-    box.appendChild(routeList(list, 'community'));
+    box.appendChild(feedList(list));
   }
 
   /* ============ wiring ============ */
@@ -1009,7 +1073,7 @@
 
   window.RunWayPlanner = {
     wire: wire, show: show, interpret: interpret, renderRoutes: renderRoutes,
-    renderCommunity: renderCommunity, routeList: routeList, openRoute: openRoute,
+    renderCommunity: renderCommunity, routeList: routeList, feedList: feedList, openRoute: openRoute,
     thumb: thumb, generate: generate, setMode: setMode
   };
 })();
