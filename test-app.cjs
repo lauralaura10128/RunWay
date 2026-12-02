@@ -135,7 +135,8 @@ const $ = id => document.getElementById(id);
   ok($('app').style.display === 'none', 'app shell hidden when signed out');
   ok($('pnl-welcome').style.display === 'grid', 'welcome panel visible');
   ok($('featList').children.length === 3, 'welcome features rendered', $('featList').children.length);
-  ok($('whyList').children.length === 4, 'differentiator list rendered');
+  ok($('whyList') === null, 'the differentiator panel is gone from the welcome screen');
+  ok($('pnl-welcome').querySelector('.panel') === null, 'welcome has no side panel left behind');
   ok($('authLogo').innerHTML.indexOf('svg') >= 0, 'logo rendered');
   ok($('signupMode').textContent.indexOf('this browser') > 0, 'signup honestly describes local mode');
 

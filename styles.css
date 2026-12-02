@@ -76,6 +76,9 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
 #auth h1{font-size:clamp(32px,5vw,50px);color:#fff;max-width:17ch}
 #auth .lede{font-size:clamp(15px,2vw,18px);color:var(--on-dark-2);max-width:54ch;margin:18px 0 30px;line-height:1.55}
 #auth .hero{display:grid;grid-template-columns:1.1fr .9fr;gap:52px;align-items:center;flex:1}
+/* Welcome has no side panel, so it is one centred column rather than
+   a lone child stranded in the left half of a two-column grid. */
+#auth #pnl-welcome{grid-template-columns:1fr;max-width:600px;margin:0 auto}
 #auth .feats{display:grid;gap:14px}
 #auth .feat{display:flex;gap:13px;align-items:flex-start}
 #auth .feat .dot{width:26px;height:26px;flex:0 0 26px;border-radius:8px;background:var(--ink-3);display:flex;align-items:center;justify-content:center;color:var(--brand);font-size:13px;font-weight:700}

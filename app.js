@@ -172,12 +172,6 @@
       var box = clear($(id[0]));
       f.forEach(function (x) { box.appendChild(feat(x[0], x[1])); });
     });
-    var why = clear($('whyList'));
-    [['Traffic lights are a cost, not a footnote', 'Each signalised crossing is charged to the route, so a quieter line through the city actually wins.'],
-     ['Gradient from a real DEM', 'Copernicus elevation is baked into the graph, then the chosen route is resampled at 25 m for an honest ascent figure.'],
-     ['Surface, lighting and green, from the map', 'Asphalt or gravel, lit or unlit, in a park or beside it — all read from OpenStreetMap tags.'],
-     ['Drag it into shape', 'Grab the line and pull; it re-snaps to real streets and the numbers update as you go.']
-    ].forEach(function (x) { why.appendChild(feat(x[0], x[1])); });
   }
 
   /* ============ auth actions ============ */
