@@ -549,6 +549,21 @@ const $ = id => document.getElementById(id);
     ok(!head.querySelector('img'), 'with no broken image element in its place');
   }
   ok($('commBody').textContent.indexOf('Save to my routes') >= 0, 'offers to copy it');
+  {
+    // mapBox swaps the outline for a real map snapshot when one arrives. It
+    // must replace only the svg: the Public/Private pill lives in the same
+    // box and is positioned against it, so clearing the box would drop it.
+    const P = window.RunWayPlanner;
+    const box = P.mapBox([[-9.14, 38.72], [-9.13, 38.73], [-9.12, 38.72]], 300, 118, 'thumb');
+    box.appendChild(document.createElement('span'));
+    box.lastChild.className = 'pill pub';
+    ok(!!box.querySelector('svg'), 'the outline is drawn synchronously');
+    const svg = box.querySelector('svg');
+    const img = document.createElement('img');
+    box.replaceChild(img, svg);
+    ok(!!box.querySelector('.pill'), 'and a pill in the same box survives the swap');
+    ok(!box.querySelector('svg'), 'with the outline gone once the map lands');
+  }
 
   console.log('\nLog out returns to welcome');
   const outBtn = Array.from($('side').querySelectorAll('button')).find(b => b.textContent === 'Log out');

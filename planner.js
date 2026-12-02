@@ -777,8 +777,12 @@
     var box = el('div', { class: cls, html: thumb(coords, w, h) });
     snapshot(coords, w, h).then(function (url) {
       if (!url) return;
+      /* Replace only the outline. The box may also hold the Public/Private
+         pill, which is positioned against it and must survive the swap. */
+      var out = box.querySelector('svg');
+      if (!out) return;
       var img = el('img', { class: 'snap', src: url, alt: '', loading: 'lazy' });
-      clear(box).appendChild(img);
+      box.replaceChild(img, out);
     });
     return box;
   }
