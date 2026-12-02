@@ -727,8 +727,19 @@
         N.difficulty(s.lengthM || 0, s.ascentM || 0) + '<br>' +
         '<b>' + Math.round(s.ascentM || 0) + ' m</b> up &middot; <b>' + (s.signals || 0) + '</b> lights &middot; <b>' +
         Math.round((s.greenFrac || 0) * 100) + '%</b> green' +
-        (kind === 'community' ? '<br>by ' + esc(r.authorName || 'Another runner') : '') +
         (r.importedFrom ? '<br><span class="mut-2">imported from ' + esc(r.importedFrom) + '</span>' : '') }));
+      if (kind === 'community') {
+        var who = el('div', { class: 'byline' });
+        if (r.authorAvatar) {
+          /* Decorative: the name beside it already carries the meaning. */
+          who.appendChild(el('img', { class: 'avatar', src: r.authorAvatar, alt: '', loading: 'lazy' }));
+        } else {
+          who.appendChild(el('span', { class: 'avatar initial',
+            text: (r.authorName || '?').trim().charAt(0).toUpperCase() }));
+        }
+        who.appendChild(el('span', { text: 'by ' + (r.authorName || 'Another runner') }));
+        body.appendChild(who);
+      }
       var acts = el('div', { class: 'acts' });
       acts.appendChild(el('button', { class: 'tiny pri', text: 'Open', onclick: function () { openRoute(r); } }));
       acts.appendChild(el('button', { class: 'tiny', text: 'GPX', onclick: function () {

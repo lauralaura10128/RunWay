@@ -524,6 +524,16 @@ const $ = id => document.getElementById(id);
   ok(privateNames.filter(n => n !== publicName).every(n => $('commBody').textContent.indexOf(n) < 0),
     "and none of Ana's private routes", privateNames);
   ok($('commBody').textContent.indexOf('by Ana Costa') >= 0, 'attributed to its author');
+  {
+    // The byline carries a face when the route has one, and an initial when it
+    // does not, so rows with and without a picture still line up.
+    const byline = $('commBody').querySelector('.byline');
+    ok(!!byline, 'the community row has a byline');
+    const fallback = byline && byline.querySelector('.avatar.initial');
+    ok(!!fallback, 'an author with no picture falls back to an initial');
+    ok(fallback && fallback.textContent === 'A', "and it is the author's initial", fallback && fallback.textContent);
+    ok(!byline.querySelector('img'), 'with no broken image element in its place');
+  }
   ok($('commBody').textContent.indexOf('Save to my routes') >= 0, 'offers to copy it');
 
   console.log('\nLog out returns to welcome');

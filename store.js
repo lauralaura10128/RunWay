@@ -413,7 +413,7 @@
     profiles: ['id', 'display_name', 'pace_sec_per_km', 'weekly_km', 'experience',
       'preferred_distances', 'home_lat', 'home_lon', 'home_label', 'units', 'prefs',
       'activity_privacy', 'route_privacy_default', 'onboarded', 'created_at', 'updated_at'],
-    routes: ['id', 'user_id', 'author_name', 'name', 'description', 'mode', 'coords',
+    routes: ['id', 'user_id', 'author_name', 'author_avatar', 'name', 'description', 'mode', 'coords',
       'eles', 'precise', 'stats', 'prefs', 'start_label', 'end_label', 'is_public',
       'copied_from', 'imported_from', 'created_at', 'updated_at'],
     activities: ['id', 'user_id', 'route_id', 'name', 'distance_m', 'duration_s',
@@ -446,6 +446,7 @@
     },
     routes: {
       name: { maxLen: 160 },
+      author_avatar: { maxLen: 300 },
       description: { maxLen: 4000 },
       mode: { oneOf: ['loop', 'oab', 'p2p'] }
     },

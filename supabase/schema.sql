@@ -55,6 +55,7 @@ create table if not exists public.routes (
   id            uuid primary key default gen_random_uuid(),
   user_id       uuid not null references auth.users(id) on delete cascade,
   author_name   text not null default 'Runner',
+  author_avatar text check (char_length(author_avatar) <= 300),
   name          text not null default 'Untitled route' check (char_length(name) <= 160),
   description   text not null default '' check (char_length(description) <= 4000),
   mode          text not null default 'loop' check (mode in ('loop','oab','p2p')),
@@ -291,3 +292,9 @@ create policy safety_delete on public.safety_reports for delete using (auth.uid(
 -- Route geometry is stored as jsonb. A 30 km route at roughly 5 m spacing is about
 -- 150 KB, so the 500 MB free tier holds a few thousand routes. If that ever gets
 -- tight, store coords as an encoded polyline string instead of a JSON array.
+
+-- Added after the first deploy; safe to re-run.
+alter table public.routes add column if not exists author_avatar text;
+alter table public.routes drop constraint if exists routes_author_avatar_check;
+alter table public.routes add constraint routes_author_avatar_check
+  check (char_length(author_avatar) <= 300);
