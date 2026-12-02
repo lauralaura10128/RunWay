@@ -293,3 +293,4 @@ details.adv .body{padding:4px 13px 14px;border-top:1px solid var(--line-soft)}
 .byline .avatar{width:26px;height:26px;flex:0 0 26px;border-radius:50%;object-fit:cover;
   background:var(--line-soft);display:flex;align-items:center;justify-content:center}
 .byline .avatar.initial{font-size:12px;font-weight:600;color:var(--mut);background:var(--line-soft)}
+.byline .pill{font-size:10.5px;padding:1px 7px;border-radius:999px;background:var(--line-soft);color:var(--mut-2)}

@@ -738,6 +738,7 @@
             text: (r.authorName || '?').trim().charAt(0).toUpperCase() }));
         }
         who.appendChild(el('span', { text: 'by ' + (r.authorName || 'Another runner') }));
+        if (r.mine) who.appendChild(el('span', { class: 'pill', text: 'yours' }));
         body.appendChild(who);
       }
       var acts = el('div', { class: 'acts' });
@@ -772,7 +773,7 @@
           try { await S.routes.remove(r.id); renderRoutes(); toast('Deleted.', 'ok'); }
           catch (e) { toast(e.message, 'bad'); }
         } }));
-      } else {
+      } else if (!r.mine) {
         acts.appendChild(el('button', { class: 'tiny', text: 'Save to my routes', onclick: async function () {
           try { await S.routes.duplicate(r.id); toast('Saved to your routes.', 'ok'); }
           catch (e) { toast(e.message, 'bad'); }
@@ -855,7 +856,7 @@
     if (!list.length) {
       box.appendChild(el('div', { class: 'card empty', style: 'margin-top:14px' }, [
         el('h3', { text: 'Nothing published yet' }),
-        el('p', { text: 'Public routes from other accounts would appear here.' })
+        el('p', { text: 'Published routes appear here, yours included. Publish one from My routes to start it off.' })
       ]));
       return;
     }

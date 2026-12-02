@@ -261,9 +261,16 @@
       var users = await idbAll('users');
       var byId = {};
       users.forEach(function (u) { byId[u.id] = u.name; });
-      return all.filter(function (r) { return r.isPublic && r.userId !== userId; })
+      /* Your own published routes belong here too. Excluding them meant
+         publishing a route and then being told "Nothing published yet" on the
+         very page it was published to, while everyone else could see it. They
+         are marked `mine` so the UI can label them rather than hide them. */
+      return all.filter(function (r) { return r.isPublic; })
         .map(function (r) {
-          return Object.assign({}, r, { authorName: r.authorName || byId[r.userId] || 'Another runner' });
+          return Object.assign({}, r, {
+            authorName: r.authorName || byId[r.userId] || 'Another runner',
+            mine: r.userId === userId
+          });
         });
     },
     async feedbackForRoute(userId, routeId) {
@@ -378,12 +385,13 @@
     },
     async communityRoutes(userId) {
       var r = await remote.c().from('routes').select('*')
-        .eq('is_public', true).neq('user_id', userId)
+        .eq('is_public', true)
         .order('updated_at', { ascending: false }).limit(100);
       if (r.error) throw new Error(r.error.message);
       return (r.data || []).map(function (x) {
         var o = fromRow(x);
         o.authorName = o.authorName || 'Another runner';
+        o.mine = o.userId === userId;   /* see the local adapter for why */
         return o;
       });
     },

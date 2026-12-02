@@ -149,6 +149,26 @@ async function throws(fn, m, match) {
     ok(S.community.available() === false, 'honestly reports that real community needs the backend');
   }
 
+  console.log('\nYour own published routes appear in Community too');
+  {
+    // Publishing a route and then being told "Nothing published yet" on the
+    // page it was published to is the bug this covers. Everyone else could
+    // see it; only the author could not.
+    await S.auth.signIn({ email: 'ana@example.com', password: 'correct horse 1' });
+    const mine = await S.community.routes();
+    ok(mine.length === 1, 'the author sees their own published route', mine.map(r => r.name));
+    ok(mine[0].mine === true, 'and it is flagged as theirs', mine[0].mine);
+
+    // Still exactly one: publishing does not duplicate it, and the private
+    // one stays hidden from its own author's community view as well.
+    ok(mine.filter(r => r.name === 'Ana private').length === 0, 'a private route is still not listed');
+
+    await S.auth.signIn({ email: 'bruno@example.com', password: 'another pass 2' });
+    const theirs = await S.community.routes();
+    ok(theirs.length === 1, 'another account sees the same single public route', theirs.length);
+    ok(theirs[0].mine === false, "and it is not flagged as theirs", theirs[0].mine);
+  }
+
   console.log('\nDuplicating never leaks privacy');
   {
     const copy = await S.routes.duplicate(anaPublic.id);
