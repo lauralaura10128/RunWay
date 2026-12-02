@@ -70,7 +70,10 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
 
 /* ---------- auth screens ---------- */
 #auth{position:fixed;inset:0;height:100dvh;background:var(--ink);color:var(--on-dark);overflow-y:auto;z-index:40;display:flex;flex-direction:column}
-#auth .wrap{width:100%;max-width:1060px;margin:0 auto;padding:28px 24px 48px;flex:1;display:flex;flex-direction:column}
+/* Direct child only. As `#auth .wrap` this also matched `<div class="row wrap">`
+   - the welcome CTA buttons and the onboarding distance chips - and beat
+   `.row.wrap` on specificity, stacking them into a centred column. */
+#auth > .wrap{width:100%;max-width:1060px;margin:0 auto;padding:28px 24px 48px;flex:1;display:flex;flex-direction:column}
 #auth .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:46px}
 #auth .logo{color:#fff}
 #auth h1{font-size:clamp(32px,5vw,50px);color:#fff;max-width:17ch}
@@ -200,7 +203,7 @@ details.adv .body{padding:4px 13px 14px;border-top:1px solid var(--line-soft)}
 #tabs{display:none}
 @media (max-width:900px){
   #auth .hero{grid-template-columns:1fr;gap:30px}
-  #auth .wrap{padding:20px 18px 36px}
+  #auth > .wrap{padding:20px 18px 36px}
   #auth .top{margin-bottom:28px}
   nav#side{display:none}
   #app{flex-direction:column}
