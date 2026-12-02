@@ -322,6 +322,62 @@ console.log('\nEnd to end on the fixture');
     O._setTimings(7000, 40000);
   }
 
+  /* ---------- elevation batching ---------- */
+  console.log('\nElevation: rate limits are waited out, not recorded as zero');
+  {
+    O._setEleBackoff([5, 10]);     // keep the test in milliseconds
+    const prevFetch = globalThis.fetch;
+    const pts = []; for (let i = 0; i < 250; i++) pts.push([38.7 + i * 1e-4, -9.1 + i * 1e-4]);
+
+    // The bug: a 429 used to be swallowed and the points left at 0, so a hilly
+    // route reported no ascent at all with nothing to say the data was missing.
+    let calls = 0;
+    globalThis.fetch = (url) => {
+      calls++;
+      const n = (url.match(/latitude=([^&]*)/)[1].split(',')).length;
+      if (calls <= 2) return Promise.resolve({ ok: false, status: 429, json: () => Promise.resolve({}) });
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ elevation: new Array(n).fill(137) }) });
+    };
+    let r = await O.fetchElevationList(pts, () => {});
+    ok(r.failed === 0, 'a 429 is retried rather than failing the batch', r.failed);
+    ok(r.rateLimited === 2, 'and the rate limiting is counted', r.rateLimited);
+    ok(Array.from(r.eles).every(v => v === 137), 'every point ends up with real data');
+
+    // Persistent 429 must be reported, not silently zeroed.
+    calls = 0;
+    globalThis.fetch = () => Promise.resolve({ ok: false, status: 429, json: () => Promise.resolve({}) });
+    r = await O.fetchElevationList(pts, () => {});
+    ok(r.failed === r.total, 'gives up after the backoff and reports every batch failed', r.failed + '/' + r.total);
+    ok(r.rateLimited > r.total, 'having retried each one', r.rateLimited);
+
+    // A null or missing elevation must not become a silent 0 for other points.
+    globalThis.fetch = (url) => {
+      const n = (url.match(/latitude=([^&]*)/)[1].split(',')).length;
+      const arr = new Array(n).fill(50); arr[3] = null;
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ elevation: arr }) });
+    };
+    r = await O.fetchElevationList(pts, () => {});
+    ok(r.failed === 0 && r.eles[0] === 50 && r.eles[3] === 0, 'a null point reads 0 without poisoning its neighbours');
+
+    // Batches stay at 100: the coordinates ride in the URL and a larger batch
+    // produces a URL too long to send at all.
+    let maxCoords = 0;
+    globalThis.fetch = (url) => {
+      const n = (url.match(/latitude=([^&]*)/)[1].split(',')).length;
+      if (n > maxCoords) maxCoords = n;
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ elevation: new Array(n).fill(10) }) });
+    };
+    await O.fetchElevationList(pts, () => {});
+    ok(maxCoords <= 100, 'no batch exceeds 100 coordinates', maxCoords);
+
+    // The grid must stay inside the per-minute budget on its own.
+    ok(O._gridN() * O._gridN() <= 600, 'the elevation grid asks for at most 600 points',
+       O._gridN() * O._gridN());
+
+    globalThis.fetch = prevFetch;
+    O._setEleBackoff([1500, 5000]);
+  }
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
 })();

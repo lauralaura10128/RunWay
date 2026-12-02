@@ -146,31 +146,77 @@
   }
 
   /* ---------------- elevation ---------------- */
+  /* Open-Meteo bills by locations requested, not by HTTP calls, and enforces a
+     per-minute ceiling. Asking for a few thousand points in one go returns
+     429 "Minutely API request limit exceeded" for every batch, and the old
+     code recorded those as elevation 0 and carried on - so routes came back
+     claiming no ascent at all in genuinely hilly places. The batch stays at
+     100 because the request is a GET and the coordinates ride in the URL:
+     576 of them makes a ~10 KB URL that simply fails to send.
+
+     So: fewer in flight, and a 429 is waited out rather than discarded. */
+  var ELE_BATCH = 100;
+  var ELE_CONCURRENCY = 2;
+  var ELE_BACKOFF = [1500, 5000];   /* retry delays after a 429 */
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
   async function fetchElevationList(pts, onProg) {
     var eles = new Float64Array(pts.length), queue = [];
-    for (var k = 0; k < pts.length; k += 100) queue.push(k);
-    var total = queue.length, done = 0, failed = 0;
-    async function worker() {
-      while (queue.length) {
-        var at = queue.shift(), slice = pts.slice(at, at + 100);
-        var la = slice.map(function (p) { return p[0].toFixed(5); }).join(',');
-        var lo = slice.map(function (p) { return p[1].toFixed(5); }).join(',');
+    for (var k = 0; k < pts.length; k += ELE_BATCH) queue.push(k);
+    var total = queue.length, done = 0, failed = 0, rateLimited = 0;
+
+    async function one(at) {
+      var slice = pts.slice(at, at + ELE_BATCH);
+      var la = slice.map(function (p) { return p[0].toFixed(5); }).join(',');
+      var lo = slice.map(function (p) { return p[1].toFixed(5); }).join(',');
+      var url = ELEVATION + '?latitude=' + la + '&longitude=' + lo;
+      for (var attempt = 0; ; attempt++) {
         try {
-          var res = await fetch(ELEVATION + '?latitude=' + la + '&longitude=' + lo);
+          var res = await fetch(url);
+          if (res.status === 429) {
+            rateLimited++;
+            if (attempt < ELE_BACKOFF.length) { await sleep(ELE_BACKOFF[attempt]); continue; }
+            throw new Error('rate limited');
+          }
           if (!res.ok) throw new Error('HTTP ' + res.status);
           var arr = (await res.json()).elevation || [];
-          for (var m = 0; m < slice.length; m++) eles[at + m] = arr[m] || 0;
-        } catch (e) { failed++; }
+          for (var m = 0; m < slice.length; m++) {
+            var v = arr[m];
+            eles[at + m] = (typeof v === 'number' && isFinite(v)) ? v : 0;
+          }
+          return true;
+        } catch (e) {
+          if (attempt < ELE_BACKOFF.length && /rate limited/.test(e.message)) continue;
+          return false;
+        }
+      }
+    }
+
+    async function worker() {
+      while (queue.length) {
+        var at = queue.shift();
+        var okd = await one(at);
+        if (!okd) failed++;
         done++;
         if (onProg) onProg(done, total);
       }
     }
-    await Promise.all([worker(), worker(), worker(), worker(), worker()]);
-    return { eles: eles, failed: failed, total: total };
+    var workers = [];
+    for (var w = 0; w < ELE_CONCURRENCY; w++) workers.push(worker());
+    await Promise.all(workers);
+    return { eles: eles, failed: failed, total: total, rateLimited: rateLimited };
   }
 
+  /* The grid only weights the router's hill preference; the ascent figure the
+     user reads comes from preciseProfile resampling the chosen route at 25 m.
+     46x46 was 2,116 points per area, which on its own exceeded the minute
+     budget and left the grid empty. 24x24 is 576 - coarser per metre, but
+     actual data instead of zeros, and it leaves budget for the profile. */
+  var GRID_N = 24;
+
   async function fetchElevationGrid(latMin, lonMin, latMax, lonMax, onProg) {
-    var n = 46, pts = [];
+    var n = GRID_N, pts = [];
     for (var i = 0; i < n; i++) for (var j = 0; j < n; j++) {
       pts.push([latMin + (latMax - latMin) * i / (n - 1), lonMin + (lonMax - lonMin) * j / (n - 1)]);
     }
@@ -301,6 +347,7 @@
     clockSkewMs: clockSkewMs,
     _resetClockCheck: function () { clockPromise = null; },
     _fetchOverpass: fetchOverpass, _mirrorOrder: mirrorOrder, _mirrors: OVERPASS,
-    _setTimings: function (hedge, hard) { HEDGE_MS = hedge; HARD_MS = hard; }
+    _setTimings: function (hedge, hard) { HEDGE_MS = hedge; HARD_MS = hard; },
+    _setEleBackoff: function (a) { ELE_BACKOFF = a; }, _gridN: function () { return GRID_N; }
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
