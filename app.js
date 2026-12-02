@@ -106,8 +106,13 @@
   function go(view) { location.hash = '#' + view; }
   function currentHash() { return (location.hash || '').replace(/^#/, '') || ''; }
 
+  /* With credentials baked into config.js the backend screen can only mislead:
+     nothing it saves would be used. Hide its entry point and refuse the route. */
+  function backendLocked() { return !!(S.config.isBaked && S.config.isBaked()); }
+
   function route() {
     var v = currentHash();
+    if (v === 'backend' && backendLocked()) v = '';
     var signedIn = !!st.user;
     var onboarded = !!(st.profile && st.profile.onboarded);
 
@@ -125,7 +130,8 @@
       var n = $('pnl-' + p);
       if (n) n.style.display = (p === v) ? (p === 'onboard' ? 'block' : 'grid') : 'none';
     });
-    $('btnBackendCfg').style.display = (v === 'backend' || v === 'onboard') ? 'none' : 'block';
+    $('btnBackendCfg').style.display =
+      (backendLocked() || v === 'backend' || v === 'onboard') ? 'none' : 'block';
 
     if (!isAuthView) {
       NAV.forEach(function (n) {

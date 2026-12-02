@@ -137,6 +137,29 @@ const $ = id => document.getElementById(id);
   ok($('featList').children.length === 3, 'welcome features rendered', $('featList').children.length);
   ok($('whyList') === null, 'the differentiator panel is gone from the welcome screen');
   ok($('pnl-welcome').querySelector('.panel') === null, 'welcome has no side panel left behind');
+
+  // This suite never loads config.js, so the app starts unbaked. With
+  // credentials baked in, the connect/disconnect screen can only mislead:
+  // nothing it saves would be used, and a visitor who hit Disconnect would
+  // silently get an account in their own browser instead of the database.
+  {
+    ok($('btnBackendCfg').style.display === 'block',
+       'the backend button shows when the project ships no config.js');
+    globalThis.RUNWAY_CONFIG = { supabase: {
+      url: 'https://baked.supabase.co', publishableKey: 'sb_publishable_x' } };
+    RW.route();
+    ok($('btnBackendCfg').style.display === 'none',
+       'and is hidden once config.js ships credentials');
+    location.hash = '#backend';
+    RW.route();
+    ok($('pnl-backend').style.display === 'none',
+       'the backend screen is unreachable by hash too');
+    ok($('pnl-welcome').style.display === 'grid', 'and that hash lands on welcome');
+    delete globalThis.RUNWAY_CONFIG;
+    location.hash = '';
+    RW.route();
+    ok($('btnBackendCfg').style.display === 'block', 'button returns when config.js goes away');
+  }
   ok($('authLogo').innerHTML.indexOf('svg') >= 0, 'logo rendered');
   ok($('signupMode').textContent.indexOf('this browser') > 0, 'signup honestly describes local mode');
 

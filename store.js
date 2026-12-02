@@ -530,19 +530,28 @@
     onChange: function (fn) { listeners.push(fn); return function () { listeners = listeners.filter(function (f) { return f !== fn; }); }; },
 
     config: {
-      /* Precedence: an explicit Disconnect wins, then anything saved in this
-         browser, then whatever config.js ships with the project. */
+      /* config.js wins outright when it ships credentials. A deployment that
+         bakes in its own project should always talk to that project, and no
+         per-browser state should be able to strand someone in local mode with
+         their account saved only in their own browser. The browser-local
+         config is the fallback for a fork that ships no config.js. */
       get: function () {
-        var ls = lsGet(LS_CONFIG);
-        if (ls && ls.disabled) return null;
-        if (ls && ls.url && ls.anonKey) return ls;
         var baked = root.RUNWAY_CONFIG && root.RUNWAY_CONFIG.supabase;
         if (baked && baked.url && (baked.publishableKey || baked.anonKey)) {
           return { url: String(baked.url).trim().replace(/\/$/, ''),
                    anonKey: String(baked.publishableKey || baked.anonKey).trim(),
                    source: 'file' };
         }
+        var ls = lsGet(LS_CONFIG);
+        if (ls && ls.disabled) return null;
+        if (ls && ls.url && ls.anonKey) return ls;
         return null;
+      },
+      /* True when the project ships its own credentials, so the UI can hide
+         the connect/disconnect screen that would have no effect. */
+      isBaked: function () {
+        var b = root.RUNWAY_CONFIG && root.RUNWAY_CONFIG.supabase;
+        return !!(b && b.url && (b.publishableKey || b.anonKey));
       },
       set: function (cfg) {
         if (!cfg || !cfg.url || !cfg.anonKey) throw new Error('Both the project URL and the anon key are required.');
@@ -551,8 +560,8 @@
         }
         return lsSet(LS_CONFIG, { url: String(cfg.url).trim().replace(/\/$/, ''), anonKey: String(cfg.anonKey).trim() });
       },
-      /* Records the choice rather than just forgetting it, so a baked-in
-         config.js does not silently reconnect on the next load. */
+      /* Records the choice rather than just forgetting it. Only has an effect
+         when the project ships no config.js; see get() above. */
       clear: function () { lsSet(LS_CONFIG, { disabled: true }); },
       reset: function () { lsDel(LS_CONFIG); }
     },

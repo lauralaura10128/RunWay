@@ -266,15 +266,29 @@ async function throws(fn, m, match) {
     ok(baked.anonKey === 'sb_publishable_abc123', 'publishable key trimmed and mapped to anonKey', baked.anonKey);
     ok(baked.source === 'file', 'reports where the config came from');
 
+    // config.js is authoritative. Nothing in a visitor's browser may override
+    // or disable it, otherwise someone could end up with an account saved only
+    // in their own browser while believing they had registered on the site.
+    S.config.set({ url: 'https://savedproj.supabase.co', anonKey: 'saved-key' });
+    ok(S.config.get().url === 'https://bakedproj.supabase.co',
+       'config.js beats anything saved in this browser', S.config.get().url);
+    ok(S.config.get().source === 'file', 'and is still reported as coming from the file');
+    S.config.clear();
+    ok(S.config.get() !== null, 'Disconnect cannot strand a baked deployment in local mode');
+    ok(S.config.isBaked() === true, 'isBaked is true when config.js ships credentials');
+
+    // Without a config.js the browser-local config is the whole story, so a
+    // fork that strips the file can still point the app at its own project.
+    delete globalThis.RUNWAY_CONFIG;
+    ok(S.config.isBaked() === false, 'isBaked is false with no config.js');
+    ok(S.config.get() === null, 'and Disconnect does apply when nothing is baked');
+    S.config.reset();
     S.config.set({ url: 'https://savedproj.supabase.co', anonKey: 'saved-key' });
     const saved = S.config.get();
-    ok(saved.url === 'https://savedproj.supabase.co', 'a saved config overrides config.js', saved.url);
-    ok(saved.source === undefined, 'and is not marked as coming from the file');
-
-    S.config.clear();
-    ok(S.config.get() === null, 'Disconnect beats a baked-in config.js');
+    ok(saved && saved.url === 'https://savedproj.supabase.co',
+       'a fork with no config.js can still connect its own project', saved && saved.url);
+    ok(saved.source === undefined, 'and that is not marked as coming from a file');
     S.config.reset();
-    ok(S.config.get() !== null, 'reset restores the baked-in config');
 
     globalThis.RUNWAY_CONFIG = { supabase: { url: 'https://x.supabase.co' } };
     ok(S.config.get() === null, 'a config.js missing its key is ignored');
